@@ -176,7 +176,10 @@ async function renderHome() {
   document.getElementById("prev").onclick = () => { day = shiftDay(day, -1); renderHome(); };
   document.getElementById("next").onclick = () => { day = shiftDay(day, 1); renderHome(); };
   document.getElementById("snap")?.addEventListener("click", () => {
-    if (!me.premium && me.scans_left_today <= 0) return (location.hash = "#upgrade");
+    if (me.scans_left_today <= 0) {
+      if (!me.premium) return (location.hash = "#upgrade");
+      return openSheet(`<h2>That's today's ${me.premium_scans_per_day} scans</h2><p class="muted">Your limit resets within 24 hours.</p><button class="btn" data-close>OK</button>`);
+    }
     $photo.value = "";
     $photo.click();
   });
@@ -283,24 +286,20 @@ async function renderUpgrade() {
   let p;
   try { p = await api("/api/billing/plans"); } catch (e) { $app.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   const fmt = (n) => p.symbol + Number(n).toLocaleString(undefined, { maximumFractionDigits: n >= 100 ? 0 : 2 });
-  let choice = "yearly";
+  let choice = p.available.includes("yearly") ? "yearly" : p.available[0];
   $app.innerHTML = `
     <div class="top"><button class="icon-btn" id="back">‹ Back</button><span></span></div>
     <h1>Go Premium ★</h1>
     <p class="muted">${me.premium ? `You're Premium until ${new Date(me.premium_until).toLocaleDateString()}.` : `Free plan: ${me.free_scans_per_day} scans a day.`}</p>
     <ul class="perks">
-      <li>Unlimited food scans</li>
+      <li>Up to ${me.premium_scans_per_day} food scans a day</li>
       <li>Knows local dishes: jollof, fufu, ugali, injera, pap…</li>
       <li>Full history of every meal</li>
       <li>Protein, carbs and fat for every plate</li>
     </ul>
-    <button class="plan sel" data-i="yearly"><span class="save">Save ${p.yearlySavePct}%</span>
-      <div class="muted">Yearly</div><div class="price">${fmt(p.yearly)}<span class="muted" style="font-size:.9rem;font-weight:500"> / year</span></div>
-      <div class="muted" style="font-size:.85rem">${fmt(p.yearly / 12)} per month</div></button>
-    <button class="plan" data-i="monthly"><div class="muted">Monthly</div>
-      <div class="price">${fmt(p.monthly)}<span class="muted" style="font-size:.9rem;font-weight:500"> / month</span></div></button>
-    <p class="err" id="err">${p.configured ? "" : "Payments aren't switched on yet."}</p>
-    <button class="btn" id="pay" ${p.configured ? "" : "disabled"}>Continue</button>
+    ${p.available.map((i) => planCard(i, p, fmt, i === choice)).join("")}
+    <p class="err" id="err">${!p.configured ? "Payments aren't switched on yet." : p.available.length ? "" : `No plans set up for ${esc(p.currency)} yet.`}</p>
+    <button class="btn" id="pay" ${p.configured && p.available.length ? "" : "disabled"}>Continue</button>
     <p class="pay-note">Pay with card, mobile money (M-Pesa, MTN MoMo, and more) or bank, securely through Paystack. Prices in ${p.currency} for ${esc(p.name)}. Renews automatically; cancel any time.</p>`;
   document.getElementById("back").onclick = () => (location.hash = "");
   $app.querySelectorAll(".plan").forEach((b) => (b.onclick = () => {
@@ -317,6 +316,20 @@ async function renderUpgrade() {
       ev.target.disabled = false;
     }
   };
+}
+
+function planCard(interval, p, fmt, selected) {
+  const per = { weekly: "week", monthly: "month", yearly: "year" }[interval];
+  const extra = {
+    weekly: `<div class="muted" style="font-size:.85rem">Small payments, cancel any week</div>`,
+    monthly: "",
+    yearly: `<div class="muted" style="font-size:.85rem">${fmt(p.yearly / 12)} per month</div>`,
+  }[interval];
+  return `<button class="plan ${selected ? "sel" : ""}" data-i="${interval}">
+    ${interval === "yearly" ? `<span class="save">Save ${p.yearlySavePct}%</span>` : ""}
+    <div class="muted">${interval[0].toUpperCase() + interval.slice(1)}</div>
+    <div class="price">${fmt(p[interval])}<span class="muted" style="font-size:.9rem;font-weight:500"> / ${per}</span></div>
+    ${extra}</button>`;
 }
 
 // ---------- settings ----------

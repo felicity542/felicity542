@@ -1,29 +1,36 @@
 // Subscriptions through Paystack (cards, mobile money, bank) in local African currencies.
 //
 // Setup in the Paystack dashboard: create one Plan per currency + interval
-// (e.g. "Premium Monthly NGN", "Premium Yearly NGN") with the prices below,
+// (e.g. "Premium Weekly NGN", "Premium Monthly NGN", "Premium Yearly NGN") with the prices below,
 // then put each plan code in the matching environment variable, e.g.
-//   PAYSTACK_PLAN_NGN_MONTHLY=PLN_xxx   PAYSTACK_PLAN_NGN_YEARLY=PLN_yyy
+//   PAYSTACK_PLAN_NGN_WEEKLY=PLN_xxx  PAYSTACK_PLAN_NGN_MONTHLY=PLN_yyy  PAYSTACK_PLAN_NGN_YEARLY=PLN_zzz
 import crypto from "node:crypto";
 
 const PAYSTACK_API = "https://api.paystack.co";
 
-// Suggested prices (whole currency units). Yearly is about 2 months free.
+// Suggested prices (whole currency units). Weekly is for people who prefer small payments;
+// yearly is about 2 months free.
 export const COUNTRIES = {
-  NG: { name: "Nigeria",       currency: "NGN", symbol: "₦",    monthly: 2500, yearly: 25000 },
-  GH: { name: "Ghana",         currency: "GHS", symbol: "GH₵",  monthly: 40,   yearly: 400 },
-  KE: { name: "Kenya",         currency: "KES", symbol: "KSh",  monthly: 400,  yearly: 4000 },
-  ZA: { name: "South Africa",  currency: "ZAR", symbol: "R",    monthly: 60,   yearly: 600 },
-  CI: { name: "Côte d'Ivoire", currency: "XOF", symbol: "CFA ", monthly: 1500, yearly: 15000 },
-  OTHER: { name: "Other country", currency: "USD", symbol: "$", monthly: 2.99, yearly: 29.99 },
+  NG: { name: "Nigeria",       currency: "NGN", symbol: "₦",    weekly: 700,  monthly: 2500, yearly: 25000 },
+  GH: { name: "Ghana",         currency: "GHS", symbol: "GH₵",  weekly: 12,   monthly: 40,   yearly: 400 },
+  KE: { name: "Kenya",         currency: "KES", symbol: "KSh",  weekly: 120,  monthly: 400,  yearly: 4000 },
+  ZA: { name: "South Africa",  currency: "ZAR", symbol: "R",    weekly: 18,   monthly: 60,   yearly: 600 },
+  CI: { name: "Côte d'Ivoire", currency: "XOF", symbol: "CFA ", weekly: 450,  monthly: 1500, yearly: 15000 },
+  OTHER: { name: "Other country", currency: "USD", symbol: "$", weekly: 0.99, monthly: 2.99, yearly: 29.99 },
 };
 
-export const INTERVAL_DAYS = { monthly: 31, yearly: 366 }; // includes a 1-day grace period
+export const INTERVALS = ["weekly", "monthly", "yearly"];
+export const INTERVAL_DAYS = { weekly: 8, monthly: 31, yearly: 366 }; // includes a 1-day grace period
 
 export function pricingFor(country) {
   const c = COUNTRIES[country] || COUNTRIES.OTHER;
   const savePct = Math.round((1 - c.yearly / (c.monthly * 12)) * 100);
-  return { country: country in COUNTRIES ? country : "OTHER", ...c, yearlySavePct: savePct };
+  return {
+    country: country in COUNTRIES ? country : "OTHER",
+    ...c,
+    yearlySavePct: savePct,
+    available: INTERVALS.filter((i) => !billingConfigured() || planCode(c.currency, i)),
+  };
 }
 
 function planCode(currency, interval) {
@@ -32,7 +39,7 @@ function planCode(currency, interval) {
 
 function intervalForPlanCode(code) {
   for (const { currency } of Object.values(COUNTRIES)) {
-    for (const interval of ["monthly", "yearly"]) {
+    for (const interval of INTERVALS) {
       if (code && planCode(currency, interval) === code) return interval;
     }
   }
@@ -93,11 +100,12 @@ export function validWebhookSignature(rawBody, signature) {
 // Works out monthly/yearly from a successful charge (first payment or automatic renewal).
 export function intervalFromCharge(data) {
   const meta = typeof data.metadata === "object" && data.metadata ? data.metadata : {};
-  if (meta.interval === "monthly" || meta.interval === "yearly") return meta.interval;
+  if (INTERVALS.includes(meta.interval)) return meta.interval;
   const code = typeof data.plan === "string" ? data.plan : data.plan?.plan_code;
   const fromCode = intervalForPlanCode(code);
   if (fromCode) return fromCode;
-  const paystackInterval = data.plan?.interval; // "monthly" | "annually" | ...
+  const paystackInterval = data.plan?.interval; // "weekly" | "monthly" | "annually" | ...
+  if (paystackInterval === "weekly") return "weekly";
   if (paystackInterval === "monthly") return "monthly";
   if (paystackInterval === "annually") return "yearly";
   return null;

@@ -1,0 +1,4 @@
+file,expected_calories,description
+# One row per photo in accuracy-test/photos/. Examples:
+# jollof_chicken.jpg,850,Jollof rice 1.5 cups + chicken thigh + 5 slices dodo
+# ugali_sukuma.jpg,620,Ugali (fist-size x2) with sukuma wiki

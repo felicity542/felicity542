@@ -6,11 +6,13 @@ import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db.js";
 import { analyzeMeal, AnalysisError } from "./ai.js";
 import {
-  COUNTRIES, INTERVAL_DAYS, pricingFor, billingConfigured, startCheckout,
+  COUNTRIES, INTERVALS, INTERVAL_DAYS, pricingFor, billingConfigured, startCheckout,
   verifyTransaction, validWebhookSignature, intervalFromCharge,
 } from "./billing.js";
 
 const FREE_SCANS_PER_DAY = Number(process.env.FREE_SCANS_PER_DAY || 3);
+// Fair-use cap so one heavy Premium user can't cost more in AI fees than they pay.
+const PREMIUM_SCANS_PER_DAY = Number(process.env.PREMIUM_SCANS_PER_DAY || 15);
 const SESSION_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -91,8 +93,9 @@ function publicUser(u) {
     premium,
     premium_until: premium ? u.premium_until : null,
     plan_interval: premium ? u.plan_interval : null,
-    scans_left_today: premium ? null : Math.max(0, FREE_SCANS_PER_DAY - scansUsedToday(u.id)),
+    scans_left_today: Math.max(0, (premium ? PREMIUM_SCANS_PER_DAY : FREE_SCANS_PER_DAY) - scansUsedToday(u.id)),
     free_scans_per_day: FREE_SCANS_PER_DAY,
+    premium_scans_per_day: PREMIUM_SCANS_PER_DAY,
   };
 }
 
@@ -216,7 +219,11 @@ app.delete("/api/meals/:id", requireUser, (req, res) => {
 
 app.post("/api/analyze", requireUser, upload.single("photo"), async (req, res) => {
   const user = req.user;
-  if (!isPremium(user) && scansUsedToday(user.id) >= FREE_SCANS_PER_DAY) {
+  const used = scansUsedToday(user.id);
+  if (isPremium(user) && used >= PREMIUM_SCANS_PER_DAY) {
+    return res.status(429).json({ error: `You've reached today's limit of ${PREMIUM_SCANS_PER_DAY} scans. It resets within 24 hours.` });
+  }
+  if (!isPremium(user) && used >= FREE_SCANS_PER_DAY) {
     return res.status(402).json({ error: `You've used your ${FREE_SCANS_PER_DAY} free scans for today.`, upgrade: true });
   }
   const file = req.file;
@@ -264,7 +271,7 @@ app.get("/api/billing/plans", requireUser, (req, res) => {
 
 app.post("/api/billing/checkout", requireUser, async (req, res) => {
   const interval = req.body?.interval;
-  if (interval !== "monthly" && interval !== "yearly") return res.status(400).json({ error: "Choose monthly or yearly." });
+  if (!INTERVALS.includes(interval)) return res.status(400).json({ error: "Choose weekly, monthly or yearly." });
   if (!billingConfigured()) return res.status(503).json({ error: "Payments aren't set up yet." });
   try {
     const url = await startCheckout({ user: req.user, interval, callbackUrl: `${APP_URL}/api/billing/callback` });

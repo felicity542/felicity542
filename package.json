@@ -1,0 +1,28 @@
+{
+  "name": "calorie-snap",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/felicity542/felicity542.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/felicity542/felicity542/issues"
+  },
+  "homepage": "https://github.com/felicity542/felicity542#readme",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "zod": "^4.6.7"
+  }
+}
